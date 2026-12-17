@@ -1,0 +1,21 @@
+{
+  "manifestVersion": 2,
+  "id": "compose-preview",
+  "name": "Compose Preview",
+  "version": "0.1.0",
+  "description": "Browse and render Jetpack Compose previews with the Android CLI.",
+  "execution": "trusted-worker",
+  "engines": { "orca": ">=1.4.291" },
+  "pluginApi": 1,
+  "main": "worker/main.mjs",
+  "contributes": {
+    "panels": [{ "id": "previews", "title": "Compose Preview", "icon": "layers", "entry": "ui/panel.html", "whenHidden": "keep" }],
+    "customEditors": [{ "id": "compose-source", "title": "Compose Preview", "extensions": [".kt"], "priority": "default", "entry": "ui/editor.html" }],
+    "settings": [
+      { "key": "androidExecutable", "title": "Android CLI executable", "description": "Executable name or absolute path to android. Leave blank to auto-detect.", "type": "string", "default": "" },
+      { "key": "javaHome", "title": "Android Preview JDK home", "description": "Optional JDK home for Android builds. Leave blank to use project settings and auto-detection.", "type": "string", "default": "" },
+      { "key": "buildVariant", "title": "Android build variant", "description": "Optional variant such as devDebug. Leave blank to select a debug variant automatically.", "type": "string", "default": "" }
+    ]
+  },
+  "capabilities": [{ "kind": "workspace:read" }, { "kind": "workspace:write" }, { "kind": "settings:own" }]
+}
