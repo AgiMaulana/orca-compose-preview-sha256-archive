@@ -1,8 +1,11 @@
 {
   "manifestVersion": 2,
   "id": "compose-preview",
+  "publisher": "agimaulana",
+  "license": "MIT",
+  "repository": "https://github.com/AgiMaulana/orca-compose-preview",
   "name": "Compose Preview",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Browse and render Jetpack Compose previews with the Android CLI.",
   "execution": "trusted-worker",
   "engines": { "orca": ">=1.4.291" },

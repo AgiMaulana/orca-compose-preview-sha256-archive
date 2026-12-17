@@ -2,15 +2,54 @@
 
 Browse and render Jetpack Compose `@Preview` functions in a local Android workspace using the Android CLI. Rendering runs on the host without an emulator.
 
-## Install locally
+[View Compose Preview on the Orca plugin directory](https://orca.dev/plugins/agimaulana/orca-compose-preview)
 
-Requirements: Orca 1.4.291 or newer, a working Android SDK and JDK for the project, and the `android` CLI with `preview list` and `preview render` support. The project must build from its Gradle workspace.
+![Compose Preview showing Kotlin source and rendered previews in Orca](docs/screenshot/compose-preview.jpeg)
 
-1. Run `orca plugin validate .` from this directory.
-2. In Orca, open **Settings → Plugins → ⋯ → Development folders…** and add this directory. Review and approve the trusted worker permissions.
-3. Open your Android workspace and select **Compose Preview** in the right sidebar.
+## Requirements
 
-If Orca cannot find `android`, set **Android CLI executable** in the plugin settings to its absolute path. The worker also checks the usual Android SDK locations. Orca must be able to run the project's Gradle build.
+- Orca 1.4.291 or newer.
+- The [Android CLI](https://developer.android.com/tools/agents/android-cli) **1.1.16717390 or newer**, installed separately. This version introduced `android preview list` and `android preview render` ([release notes](https://developer.android.com/tools/agents/android-cli/release-notes)).
+- A working Android SDK and JDK for the project. The local Gradle workspace must build successfully.
+
+## Install Android CLI
+
+Follow the [official Android CLI download guide](https://developer.android.com/tools/agents/android-cli/download) for your platform. For example, on macOS with Homebrew
+
+```bash
+brew tap android/tap
+brew install android-cli
+```
+
+On Linux x86-64, install for the current user with
+
+```bash
+curl -fsSL https://dl.google.com/android/cli/latest/linux_x86_64/install.sh | bash
+```
+
+On Windows, use
+
+```powershell
+winget install --id Google.AndroidCLI
+```
+
+If you already have Android CLI, run `android update` to update it. Verify the version and preview commands
+
+```bash
+android --version
+android preview list --help
+android preview render --help
+```
+
+## Install the plugin
+
+Open the [Compose Preview plugin listing](https://orca.dev/plugins/agimaulana/orca-compose-preview) to install it in Orca. Open your local Android workspace and select **Compose Preview** in the right sidebar.
+
+For local development, run `orca plugin validate .` from this directory. In Orca, open **Settings → Plugins → ⋯ → Development folders…** and add this directory. Review and approve the trusted worker permissions.
+
+If Orca cannot find `android`, set **Android CLI executable** in the plugin settings to its absolute path. The worker checks common Android SDK locations and then the system `PATH`. Orca must be able to run the project's Gradle build.
+
+## JDK and build configuration
 
 The worker selects a JDK using the optional **Android Preview JDK home** setting, then project Gradle or Android Studio settings and version files. Without a project selection it looks for an installed JDK 21 and other compatible JDKs. The selected `JAVA_HOME` and `PATH` are passed to Android CLI and its Gradle subprocesses.
 
@@ -30,41 +69,6 @@ The plugin recognizes `androidx.compose.ui.tooling.preview.Preview` imports, ali
 
 The plugin registers its editor as the default for `.kt` files. Orca's plugin API provides sidebar panels and custom editors, including a Source view toggle, but does not provide native file explorer context menus or Source editor decorations. The plugin sidebar and editor provide those interactions. The editor identifies saved files by content. If two files have identical content, select the file in the sidebar instead. Remote workspaces are not supported.
 
-## Distribution
+## Contributing
 
-Commit the plugin files to a public GitHub repository with `orca-plugin.json` at its root. Follow the [Orca publishing guide](https://orca.dev/docs/plugins/publish) to validate, tag the release and add the `orca-plugin` topic, or generate a pinned entry for a private catalog with `orca plugin release-entry .`.
-
-### Automated releases
-
-The **Release** GitHub Actions workflow runs when a `v*` tag is pushed. It checks the
-tag against `orca-plugin.json`, verifies entry files and JavaScript syntax, and creates
-a GitHub Release with git-cliff notes. Orca installs directly from the tagged Git
-source. No compilation or uploaded binary is required.
-
-1. Update the manifest version and commit your changes.
-2. Push the commit, then create and push the matching tag.
-
-```bash
-git push origin main
-git tag -a v0.1.0 -m "Compose Preview v0.1.0"
-git push origin v0.1.0
-```
-
-Use the version from the manifest and your actual branch name. The workflow needs
-repository permission to write releases. Add the `orca-plugin` GitHub repository
-topic once for community discovery. Run `orca plugin validate .` locally for
-Orca's full manifest validation before tagging.
-
-The workflow also runs when you publish a release through the GitHub UI. It replaces
-the release notes with the generated notes and attaches a full `CHANGELOG.md` as
-a release asset. The repository working tree is left unchanged.
-
-To preview notes locally, install git-cliff and run
-
-```bash
-git-cliff --current --strip header
-git-cliff --output CHANGELOG.md
-```
-
-The `cliff.toml` configuration groups conventional commits and includes other
-commit messages under **Other changes**.
+See the [publishing and release guide](docs/releasing.md) for maintainer instructions.
