@@ -46,3 +46,16 @@ figcaption { overflow-wrap: anywhere; }
 .action { display: inline-block; width: 74px; flex-shrink: 0; }
 .action button { font: 11px system-ui, sans-serif; padding: 2px 4px; }
 code { font: inherit; }
+.render-activity:not(:empty) { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; }
+.preview-heading, .render-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.preview-heading { margin-bottom: 8px; }
+.preview-heading h4, .preview-heading h3 { margin: 0; overflow-wrap: anywhere; }
+.preview-heading > button:first-child { font-size: 18px; line-height: 1; }
+.run-icon { color: #479c62; border: 0; padding: 2px 5px; display: inline-flex; align-items: center; justify-content: center; }
+.run-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+.action .run-icon { vertical-align: middle; }
+.editor-gutter { flex-basis: 68px; }
+.action { width: 30px; }
+button[aria-pressed="true"] { background: #568bd333; border-color: #568bd3; }
+.preview-card { padding: 12px 0; border-bottom: 1px solid #8884; }
+.preview-card figure { margin: 4px 0; }

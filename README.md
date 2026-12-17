@@ -4,7 +4,7 @@ Browse and render Jetpack Compose `@Preview` functions in a local Android worksp
 
 ## Install locally
 
-Requirements: Orca 1.4.259 or newer, a working Android SDK and JDK for the project, and the `android` CLI with `preview list` and `preview render` support. The project must build from its Gradle workspace.
+Requirements: Orca 1.4.291 or newer, a working Android SDK and JDK for the project, and the `android` CLI with `preview list` and `preview render` support. The project must build from its Gradle workspace.
 
 1. Run `orca plugin validate .` from this directory.
 2. In Orca, open **Settings → Plugins → ⋯ → Development folders…** and add this directory. Review and approve the trusted worker permissions.
@@ -18,9 +18,13 @@ For projects with product flavors, the worker retries with `devDebug` or the fir
 
 ## Use
 
-- Expand a file in the Compose Preview sidebar by clicking or right-clicking it. Select **Start** next to a function to build and display its PNG. **Open** opens the file in Orca.
-- Open a Kotlin file to see **Start** beside each preview annotation in the Compose Preview editor. Edit directly in this view and save before rendering. The editor view toggle also provides Orca's **Source** view.
+- Expand a file in the Compose Preview sidebar by clicking or right-clicking it. Use the green Run icon to build a preview or **View** to open its cached PNG. **Open** opens the file in Orca.
+- Open a Kotlin file and select the ▶ icon beside a preview function. It opens the cached preview when available and renders otherwise. **Preview Pane** toggles the gallery and keeps it available across file navigation. Expand a file in the sidebar to open its gallery. Run individual previews in place or use **Run all**. The upper-left × closes the pane. Edit directly in this view and save before rendering. The editor view toggle also provides Orca's **Source** view.
 - **Refresh** rescans saved files. Rendering can take several minutes on the first build; **Cancel** stops the CLI process. Multiple generated PNGs are displayed when the renderer produces them.
+
+The preview pane offers **Rerender** to rebuild even when a cached image exists. **Clear cache** in the sidebar removes cached previews for the focused workspace. Cached PNGs live in the operating system's user cache directory, outside the project. Set `ORCA_COMPOSE_PREVIEW_CACHE_DIR` to use a different directory. The cache is limited to 512 MiB and evicts entries unused for 30 days.
+
+The cache key includes the workspace, preview, build variant, JDK and CLI settings. Source, resource and build configuration file paths, sizes and modification/change times invalidate entries when inputs change. Generated build directories and Git metadata are excluded. Changes outside the workspace, such as a replaced dependency or an updated external SDK, may require **Rerender** or **Clear cache**. **Run all** in the gallery reuses valid cached images and renders missing previews sequentially.
 
 The plugin recognizes `androidx.compose.ui.tooling.preview.Preview` imports, aliases and fully qualified annotations. It groups repeated annotations on the same function. It infers Gradle targets from `settings.gradle[.kts]` and `build.gradle[.kts]` directory locations. Custom Gradle project directory mappings and previews defined only through custom multipreview annotations may require additional support.
 

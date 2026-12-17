@@ -9,6 +9,26 @@ export function button(text, action) {
   const b = el('button', text);
   b.type = 'button'; b.onclick = action; return b;
 }
+export function runButton(action, name, cached = false) {
+  const b = button('', action);
+  b.className = 'run-icon'; b.title = (cached ? 'View cached preview ' : 'Run ') + name; b.setAttribute('aria-label', b.title);
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('aria-hidden', 'true');
+  const triangle = document.createElementNS(svg.namespaceURI, 'path');
+  triangle.setAttribute('d', 'M4 2.5 L13 8 L4 13.5 Z'); svg.append(triangle); b.append(svg);
+  return b;
+}
+
+export async function imageFigure(id, image, name) {
+  let data = '';
+  for (let offset = 0; offset < image.length; offset += 400000) {
+    const chunk = await request('preview.chunk', { id, index: image.index, offset });
+    data += chunk.data;
+  }
+  const figure = el('figure'), img = el('img');
+  img.src = 'data:image/png;base64,' + data; img.alt = name;
+  figure.append(img, el('figcaption', image.name)); return figure;
+}
 export async function request(name, input = {}) {
   const { output } = await window.orca.host.call('plugin.request', { name, input, timeoutMs: 120000 });
   return output;
@@ -19,12 +39,12 @@ export function fingerprint(s) {
   return `${s.length}:${h >>> 0}`;
 }
 
-export function previewViewer(container) {
-  let active = null, generation = 0, pending = false;
+export function previewViewer(container, onReady = () => {}, onClose = () => {}) {
+  let active = null, generation = 0, pending = false, pinned = false;
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
   // Leaving a view must not cancel a render owned by the worker.
-  function detach() { generation++; active = null; pending = false; }
+  function detach() { generation++; active = null; pending = false; pinned = false; }
 
   async function follow(id, requested = null) {
     const current = ++generation;
@@ -34,7 +54,10 @@ export function previewViewer(container) {
     const status = el('p', 'Loading render…', 'muted');
     const controls = el('div', undefined, 'render-controls');
     const images = el('div');
-    container.append(title, status, controls, images);
+    const close = button('×', () => { detach(); container.replaceChildren(); onClose(); });
+    close.title = 'Close preview pane'; close.setAttribute('aria-label', close.title);
+    const heading = el('div', undefined, 'preview-heading'); heading.append(close, title);
+    container.append(heading, status, controls, images);
     let cancel;
     try {
       while (current === generation) {
@@ -58,7 +81,7 @@ export function previewViewer(container) {
         }
         controls.replaceChildren();
         if (state.state === 'ready') {
-          status.textContent = `Rendered by Android CLI · ${state.path}`;
+          status.textContent = `${state.cached ? 'From cache' : 'Rendered by Android CLI'} · ${state.path}`;
           for (const image of state.images) {
             let data = '';
             for (let offset = 0; offset < image.length; offset += 400000) {
@@ -70,18 +93,16 @@ export function previewViewer(container) {
             img.src = 'data:image/png;base64,' + data; img.alt = state.name;
             figure.append(img, el('figcaption', image.name)); images.append(figure);
           }
+          onReady({ path: state.path, name: state.name, cached: state.cached, stored: state.cacheStored });
+          if (state.cacheError) controls.append(el('p', state.cacheError, 'muted'));
+          controls.append(button('Rerender', () => start(state.path, state.name, true)));
         } else {
           status.textContent = state.state === 'cancelled' ? 'Render cancelled.' : state.error || 'Render failed.';
           if (state.state === 'error') status.className = 'error';
         }
         if (requested && (requested.path !== state.path || requested.name !== state.name)) {
-          controls.append(button('Start ' + requested.name, () => start(requested.path, requested.name)));
+          controls.append(button('Run ' + requested.name, () => start(requested.path, requested.name)));
         }
-        controls.append(button('Dismiss', async () => {
-          try { await request('preview.release', { id }); }
-          catch (e) { status.textContent = e.message; return; }
-          if (active === id) { detach(); container.replaceChildren(); }
-        }));
         return;
       }
     } catch (e) {
@@ -89,15 +110,16 @@ export function previewViewer(container) {
     }
   }
 
-  async function start(path, name) {
+  async function start(path, name, force = false) {
     const current = ++generation;
-    pending = true;
+    pending = true; pinned = false;
     container.replaceChildren(el('p', 'Starting…', 'muted'));
     container.scrollIntoView({ block: 'nearest' });
     try {
-      const { id, busy } = await request('preview.start', { path, name });
+      const { id, busy, cached } = await request('preview.start', { path, name, force });
       if (current !== generation) return;
       pending = false;
+      pinned = !!cached;
       void follow(id, busy ? { path, name } : null);
     } catch (e) {
       if (current === generation) { pending = false; active = null; container.replaceChildren(el('p', e.message, 'error')); }
@@ -105,14 +127,18 @@ export function previewViewer(container) {
   }
 
   async function sync() {
-    if (pending) return;
+    if (pending) return null;
     const current = generation;
     try {
       const { job } = await request('preview.current');
-      if (current !== generation || pending) return;
+      if (current !== generation || pending) return null;
+      if (pinned) return job;
       if (job && job.id !== active) void follow(job.id);
       else if (!job && active) { detach(); container.replaceChildren(); }
+      return job;
     } catch { /* Keep the last view if the worker is temporarily unavailable. */ }
+    return null;
   }
-  return { start, sync, detach };
+  function show(id) { pinned = false; void follow(id); }
+  return { start, sync, detach, show };
 }

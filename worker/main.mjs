@@ -5,11 +5,13 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { discoverPreviews } from './source.mjs';
 import { buildEnvironment } from './java.mjs';
+import { inputStamp, cacheKey, hasCache, readCache, writeCache, clearCache } from './cache.mjs';
 
 const ignored = new Set(['.git', '.gradle', '.idea', '.kotlin', '.android', 'build', 'node_modules', 'out', 'target', '.compose-preview']);
 const jobs = new Map();
 const indexes = new Map();
 const children = new Set();
+const cacheEpoch = new Map();
 
 // Shared with the editor: identify a saved document without sending its contents.
 export function fingerprint(s) {
@@ -85,6 +87,35 @@ async function executable(orca) {
   return process.platform === 'win32' ? 'android.bat' : 'android';
 }
 
+async function cacheContext(orca) {
+  const { settings } = await orca.host.call('settings.get', {});
+  const exe = await executable(orca);
+  let tool = exe;
+  const candidates = path.isAbsolute(exe) ? [exe] : (process.env.PATH || '').split(path.delimiter).map(p => path.join(p, exe));
+  for (const candidate of candidates) {
+    try { const s = await fs.stat(candidate, { bigint: true }); tool = `${candidate}:${s.size}:${s.mtimeNs}`; break; } catch {}
+  }
+  const tools = [settings.androidExecutable || '', settings.javaHome || '', settings.buildVariant || '', tool, process.env.JAVA_HOME || ''];
+  const stamps = new Map();
+  return { settings, stamp(root) {
+    if (!stamps.has(root)) stamps.set(root, inputStamp(root, tools).catch(() => null));
+    return stamps.get(root);
+  } };
+}
+
+async function cachedFiles(orca, ws, files) {
+  const context = await cacheContext(orca);
+  return Promise.all(files.map(async file => {
+    const stamp = await context.stamp(file.target.root);
+    const previews = await Promise.all(file.previews.map(async p => {
+      const key = cacheKey(ws.path, file, p.name, context.settings);
+      const cached = stamp ? await hasCache(key, stamp).catch(() => false) : false;
+      return { ...p, cached };
+    }));
+    return { path: file.path, previews, fingerprint: file.fingerprint };
+  }));
+}
+
 function run(exe, args, cwd, job, env) {
   return new Promise((resolve, reject) => {
     if (job.cancelled) return reject(new Error('Cancelled.'));
@@ -158,7 +189,7 @@ async function render(orca, file, preview, job) {
     const paths = await pngFiles(dir);
     if (!paths.length) throw new Error('Android CLI completed without producing a PNG.');
     job.images = await Promise.all(paths.map(async p => ({ name: path.basename(p), data: (await fs.readFile(p)).toString('base64') })));
-    job.phase = 'Ready'; job.state = 'ready';
+    job.phase = 'Ready';
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 }
 
@@ -174,40 +205,78 @@ function describe(id, job) {
 export default function activate(orca) {
   orca.panels.handle('files.list', async ({ refresh = false } = {}) => {
     const { ws, files } = await index(orca, refresh);
-    return { workspace: ws.id, files: files.map(({ path, previews, fingerprint }) => ({ path, previews, fingerprint })) };
+    return { workspace: ws.id, files: await cachedFiles(orca, ws, files) };
   });
   orca.panels.handle('document.find', async ({ fingerprint: fp }) => {
     const { ws, files } = await index(orca, true);
     const matches = files.filter(f => f.fingerprint === fp);
-    return { workspace: ws.id, files: matches.map(({ path, previews, fingerprint }) => ({ path, previews, fingerprint })) };
+    return { workspace: ws.id, files: await cachedFiles(orca, ws, matches) };
   });
   orca.panels.handle('file.open', async ({ path: relative }) => {
     const { ws, files } = await index(orca);
     if (!files.some(f => f.path === relative)) throw new Error('File is no longer indexed. Refresh the list.');
     return orca.host.call('editor.open', { workspaceId: ws.id, path: relative.split(path.sep).join('/') });
   });
-  orca.panels.handle('preview.start', async ({ path: relative, name }) => {
+  orca.panels.handle('preview.start', async ({ path: relative, name, force = false, cachedOnly = false }) => {
     prune();
     const { ws, files } = await index(orca, true);
     const file = files.find(f => f.path === relative);
     const preview = file?.previews.find(p => p.name === name);
     if (!preview) throw new Error('Preview no longer exists. Refresh the list.');
+    const context = await cacheContext(orca);
+    const stamp = await context.stamp(file.target.root);
+    const key = cacheKey(ws.path, file, name, context.settings);
+    const images = !force && stamp ? await readCache(key, stamp).catch(() => null) : null;
+    if (images?.length) {
+      const id = randomUUID();
+      jobs.set(id, { state: 'ready', phase: 'Cached preview', name, path: relative, workspace: ws.id,
+        created: Date.now(), finished: Date.now(), images, cached: true, cacheStored: true });
+      return { id, busy: false, cached: true };
+    }
+    if (cachedOnly) {
+      const running = [...jobs].find(([, j]) => j.state === 'running' && j.path === relative && j.name === name && j.workspace === ws.id);
+      return { id: running?.[0] || null, busy: false, cached: false };
+    }
     const running = [...jobs].find(([, j]) => j.state === 'running');
-    if (running) return { id: running[0], busy: true };
-    // Keep only the latest result so reopening the sidebar can recover it.
-    for (const [key, j] of jobs) if (j.state !== 'running') jobs.delete(key);
+    if (running) return { id: running[0], busy: running[1].path !== relative || running[1].name !== name };
+    // Retain recent results for other panes and gallery image requests.
     const id = randomUUID();
     const job = { state: 'running', phase: 'Starting…', created: Date.now(), name, path: relative, workspace: ws.id };
+    const epoch = cacheEpoch.get(ws.path) || 0;
     jobs.set(id, job);
     render(orca, file, preview, job)
+      .then(async () => {
+        if (stamp && !job.cancelled) {
+          const after = await cacheContext(orca).then(c => c.stamp(file.target.root)).catch(() => null);
+          if (after === stamp && (cacheEpoch.get(ws.path) || 0) === epoch) {
+            await writeCache(key, stamp, ws.path, job.images).then(() => { job.cacheStored = true; }).catch(e => { job.cacheError = 'Cache write failed: ' + e.message; });
+          }
+          else job.cacheError = 'Project inputs changed during rendering. Preview was not cached.';
+        }
+        else if (!stamp) job.cacheError = 'Project inputs could not be read. Preview was not cached.';
+        job.state = job.cancelled ? 'cancelled' : 'ready';
+      })
       .catch(e => { job.state = job.cancelled ? 'cancelled' : 'error'; job.error = e.message; })
       .finally(() => { job.finished = Date.now(); });
-    return { id, busy: false };
+    return { id, busy: false, cached: false };
+  });
+  orca.panels.handle('cache.clear', async () => {
+    const ws = await workspace(orca);
+    cacheEpoch.set(ws.path, (cacheEpoch.get(ws.path) || 0) + 1);
+    await clearCache(ws.path);
+    return {};
   });
   orca.panels.handle('preview.current', async () => {
     prune();
-    const entries = [...jobs];
+    const entries = [...jobs].filter(([, job]) => !job.cached);
     const entry = entries.find(([, job]) => job.state === 'running') || entries.at(-1);
+    return { job: entry ? describe(...entry) : null };
+  });
+  orca.panels.handle('preview.forFile', async ({ path: relative }) => {
+    const ws = await workspace(orca);
+    prune();
+    const entries = [...jobs].filter(([, j]) => !j.cached && j.workspace === ws.id && j.path === relative);
+    const entry = entries.find(([, j]) => j.state === 'running') || entries.at(-1);
     return { job: entry ? describe(...entry) : null };
   });
   orca.panels.handle('preview.status', async ({ id }) => {
@@ -217,6 +286,9 @@ export default function activate(orca) {
       phase: job.phase,
       name: job.name,
       path: job.path,
+      cached: !!job.cached,
+      cacheStored: !!job.cacheStored,
+      cacheError: job.cacheError || null,
       error: job.error ?? null,
       images: (job.images ?? []).map((img, i) => ({ name: img.name, index: i, length: img.data.length }))
     };
